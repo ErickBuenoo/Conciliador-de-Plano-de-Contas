@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conciliador de Plano de Contas</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --navy: #0a1628;
+    --navy-2: #0f2138;
+    --navy-3: #16314f;
+    --blue: #3b82f6;
+    --blue-light: #60a5fa;
+    --emerald: #10b981;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --text: #e8edf5;
+    --text-dim: #8da3bf;
+    --border: rgba(255,255,255,0.08);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background: radial-gradient(circle at 20% -10%, #122541 0%, var(--navy) 55%);
+    color:var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    min-height:100vh;
+    padding: 32px 20px 80px;
+  }
+  .wrap{max-width:1100px;margin:0 auto;}
+  header{margin-bottom:32px;}
+  header h1{
+    font-size:28px; font-weight:700; letter-spacing:-0.02em;
+    background: linear-gradient(90deg, var(--blue-light), var(--emerald));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header p{color:var(--text-dim); margin-top:6px; font-size:14px;}
+
+  .card{
+    background: linear-gradient(160deg, var(--navy-2), var(--navy-3));
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:24px;
+  }
+
+  .upload-grid{display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom:16px;}
+  @media (max-width: 700px){ .upload-grid{grid-template-columns:1fr;} }
+
+  .dropzone{
+    border:1.5px dashed var(--border);
+    border-radius:10px;
+    padding:22px 16px;
+    text-align:center;
+    cursor:pointer;
+    transition: border-color .2s, background .2s;
+    position:relative;
+  }
+  .dropzone:hover{border-color:var(--blue);}
+  .dropzone.filled{border-color:var(--emerald); background:rgba(16,185,129,0.06);}
+  .dropzone .label{font-weight:600; font-size:14px;}
+  .dropzone .sub{color:var(--text-dim); font-size:12px; margin-top:4px;}
+  .dropzone input{display:none;}
+
+  .actions{display:flex; gap:12px; flex-wrap:wrap; margin-top:18px;}
+  button{
+    border:none; border-radius:8px; padding:11px 20px;
+    font-size:14px; font-weight:600; cursor:pointer;
+    transition: transform .15s, opacity .15s;
+  }
+  button:active{transform:scale(0.97);}
+  .btn-primary{background:linear-gradient(90deg,var(--blue),var(--emerald)); color:#06111f;}
+  .btn-ghost{background:transparent; color:var(--text); border:1px solid var(--border);}
+  .btn-primary:disabled{opacity:.4; cursor:not-allowed;}
+
+  #status{font-size:13px; color:var(--text-dim); margin-top:10px; min-height:18px;}
+
+  #dashboard{display:none; margin-top:32px;}
+
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:24px;}
+  @media (max-width: 700px){ .kpis{grid-template-columns:repeat(2,1fr);} }
+  .kpi{background:var(--navy-2); border:1px solid var(--border); border-radius:12px; padding:18px;}
+  .kpi .num{font-size:26px; font-weight:700;}
+  .kpi .lbl{font-size:12px; color:var(--text-dim); margin-top:4px;}
+  .kpi.ok .num{color:var(--emerald);}
+  .kpi.bad .num{color:var(--red);}
+
+  .charts{display:grid; grid-template-columns: 1.3fr 1fr; gap:16px; margin-bottom:28px;}
+  @media (max-width: 800px){ .charts{grid-template-columns:1fr;} }
+  .chart-card h3{font-size:14px; color:var(--text-dim); margin-bottom:14px; font-weight:600;}
+
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th{text-align:left; color:var(--text-dim); font-weight:600; padding:10px 12px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:.04em;}
+  td{padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:top;}
+  tr:hover td{background:rgba(255,255,255,0.02);}
+  .badge{display:inline-block; padding:2px 9px; border-radius:20px; font-size:11px; font-weight:700;}
+  .badge.OK{background:rgba(16,185,129,0.15); color:var(--emerald);}
+  .badge.DIVERGENTE{background:rgba(239,68,68,0.15); color:var(--red);}
+  .sev{display:inline-block; padding:1px 8px; border-radius:6px; font-size:11px; font-weight:600; margin:2px 4px 2px 0;}
+  .sev.ALTA{background:rgba(239,68,68,0.18); color:#f87171;}
+  .sev.MEDIA{background:rgba(245,158,11,0.18); color:#fbbf24;}
+  .sev.BAIXA{background:rgba(59,130,246,0.18); color:var(--blue-light);}
+  .div-desc{font-size:12px; color:var(--text-dim); margin-top:2px;}
+  .conta-mono{font-family:'Consolas',monospace; color:var(--blue-light);}
+
+  .empty{text-align:center; color:var(--text-dim); padding:40px 0; font-size:14px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Conciliador de Plano de Contas</h1>
+    <p>Compara lançamentos contábeis com o plano de contas cadastrado e aponta divergências automaticamente.</p>
+  </header>
+
+  <div class="card">
+    <div class="upload-grid">
+      <label class="dropzone" id="dz-plano">
+        <div class="label">📊 Plano de Contas</div>
+        <div class="sub" id="dz-plano-sub">.xlsx — codigo, nome, tipo, natureza, classificacao, status</div>
+        <input type="file" id="file-plano" accept=".xlsx,.xls">
+      </label>
+      <label class="dropzone" id="dz-lanc">
+        <div class="label">📑 Lançamentos</div>
+        <div class="sub" id="dz-lanc-sub">.xlsx — id, data, conta_debito, conta_credito, historico, valor</div>
+        <input type="file" id="file-lanc" accept=".xlsx,.xls">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="btn-primary" id="btn-analisar" disabled>Analisar lançamentos</button>
+      <button class="btn-ghost" id="btn-exemplo">Usar dados de exemplo</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div id="dashboard">
+    <div class="kpis">
+      <div class="kpi"><div class="num" id="kpi-total">–</div><div class="lbl">Lançamentos analisados</div></div>
+      <div class="kpi ok"><div class="num" id="kpi-ok">–</div><div class="lbl">Sem divergência</div></div>
+      <div class="kpi bad"><div class="num" id="kpi-div">–</div><div class="lbl">Com divergência</div></div>
+      <div class="kpi"><div class="num" id="kpi-conf">–</div><div class="lbl">% de conformidade</div></div>
+    </div>
+
+    <div class="charts">
+      <div class="card chart-card">
+        <h3>Divergências por tipo</h3>
+        <canvas id="chart-tipo" height="180"></canvas>
+      </div>
+      <div class="card chart-card">
+        <h3>Por severidade</h3>
+        <canvas id="chart-sev" height="180"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:14px;color:var(--text-dim);margin-bottom:14px;font-weight:600;">Detalhamento dos lançamentos</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Data</th><th>Débito</th><th>Crédito</th><th>Histórico</th><th>Valor</th><th>Status</th></tr>
+          </thead>
+          <tbody id="tbody-lancamentos"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let chartTipo, chartSev;
+let files = { plano: null, lancamentos: null };
+
+function setupDropzone(id, key, subId){
+  const dz = document.getElementById(id);
+  const input = dz.querySelector('input');
+  input.addEventListener('change', () => {
+    if(input.files.length){
+      files[key] = input.files[0];
+      dz.classList.add('filled');
+      document.getElementById(subId).textContent = '✓ ' + input.files[0].name;
+      checkReady();
+    }
+  });
+}
+setupDropzone('dz-plano', 'plano', 'dz-plano-sub');
+setupDropzone('dz-lanc', 'lancamentos', 'dz-lanc-sub');
+
+function checkReady(){
+  document.getElementById('btn-analisar').disabled = !(files.plano && files.lancamentos);
+}
+
+document.getElementById('btn-analisar').addEventListener('click', async () => {
+  const status = document.getElementById('status');
+  status.textContent = 'Analisando lançamentos...';
+  const fd = new FormData();
+  fd.append('plano', files.plano);
+  fd.append('lancamentos', files.lancamentos);
+  try{
+    const res = await fetch(API + '/api/conciliar', { method:'POST', body: fd });
+    const data = await res.json();
+    if(!res.ok){ status.textContent = 'Erro: ' + (data.erro || 'falha na análise'); return; }
+    status.textContent = '';
+    render(data);
+  }catch(e){
+    status.textContent = 'Erro ao conectar com a API: ' + e.message;
+  }
+});
+
+document.getElementById('btn-exemplo').addEventListener('click', async () => {
+  const status = document.getElementById('status');
+  status.textContent = 'Carregando dados de exemplo...';
+  try{
+    const res = await fetch(API + '/api/exemplo');
+    const data = await res.json();
+    if(!res.ok){ status.textContent = 'Erro: ' + (data.erro || 'falha ao carregar exemplo'); return; }
+    status.textContent = '';
+    render(data);
+  }catch(e){
+    status.textContent = 'Erro ao conectar com a API: ' + e.message;
+  }
+});
+
+function render(data){
+  document.getElementById('dashboard').style.display = 'block';
+  const r = data.resumo;
+  document.getElementById('kpi-total').textContent = r.total_lancamentos;
+  document.getElementById('kpi-ok').textContent = r.lancamentos_ok;
+  document.getElementById('kpi-div').textContent = r.lancamentos_divergentes;
+  document.getElementById('kpi-conf').textContent = r.percentual_conformidade + '%';
+
+  renderChartTipo(r.por_tipo);
+  renderChartSev(r.por_severidade);
+  renderTabela(data.lancamentos);
+
+  document.getElementById('dashboard').scrollIntoView({behavior:'smooth'});
+}
+
+function renderChartTipo(porTipo){
+  const ctx = document.getElementById('chart-tipo');
+  const labels = Object.keys(porTipo);
+  const valores = Object.values(porTipo);
+  if(chartTipo) chartTipo.destroy();
+  if(labels.length === 0){
+    ctx.getContext('2d').clearRect(0,0,ctx.width,ctx.height);
+    return;
+  }
+  chartTipo = new Chart(ctx, {
+    type:'bar',
+    data:{ labels, datasets:[{ data: valores, backgroundColor:'#3b82f6', borderRadius:6 }]},
+    options:{
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{color:'#8da3bf', font:{size:10}}, grid:{display:false}},
+        y:{ticks:{color:'#8da3bf', stepSize:1}, grid:{color:'rgba(255,255,255,0.05)'}}
+      }
+    }
+  });
+}
+
+function renderChartSev(porSev){
+  const ctx = document.getElementById('chart-sev');
+  const ordem = ['ALTA','MEDIA','BAIXA'];
+  const cores = {ALTA:'#ef4444', MEDIA:'#f59e0b', BAIXA:'#3b82f6'};
+  if(chartSev) chartSev.destroy();
+  chartSev = new Chart(ctx, {
+    type:'doughnut',
+    data:{
+      labels: ordem,
+      datasets:[{ data: ordem.map(k => porSev[k] || 0), backgroundColor: ordem.map(k=>cores[k]), borderWidth:0 }]
+    },
+    options:{
+      plugins:{legend:{position:'bottom', labels:{color:'#e8edf5', font:{size:11}}}}
+    }
+  });
+}
+
+function renderTabela(lancamentos){
+  const tbody = document.getElementById('tbody-lancamentos');
+  tbody.innerHTML = '';
+  if(!lancamentos.length){
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">Nenhum lançamento encontrado</td></tr>';
+    return;
+  }
+  for(const l of lancamentos){
+    const tr = document.createElement('tr');
+    const divs = l.divergencias.map(d =>
+      `<span class="sev ${d.severidade}">${d.tipo.replaceAll('_',' ')}</span><div class="div-desc">${d.descricao}</div>`
+    ).join('');
+    tr.innerHTML = `
+      <td>${l.id ?? '-'}</td>
+      <td>${l.data ?? '-'}</td>
+      <td class="conta-mono">${l.conta_debito}</td>
+      <td class="conta-mono">${l.conta_credito}</td>
+      <td>${l.historico ?? ''}</td>
+      <td>R$ ${Number(l.valor).toLocaleString('pt-BR', {minimumFractionDigits:2})}</td>
+      <td><span class="badge ${l.status}">${l.status}</span>${divs}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+</script>
+</body>
+</html>
